@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>商业利润网状图 Player</title>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --surface: rgba(255, 255, 255, 0.92);
+      --ink: #0F172A;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --winner: #059669;
+      --winner-soft: #ECFDF5;
+      --normal: #334155;
+      --normal-soft: #F1F5F9;
+      --squeezed: #E11D48;
+      --squeezed-soft: #FFF1F2;
+      --child: #2563EB;
+      --font: "PingFang SC", "Hiragino Sans GB", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font);
+      color: var(--ink);
+      background-color: var(--bg);
+      background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+      background-size: 26px 26px;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* Fullscreen Interactive Network SVG */
+    #graphCanvas {
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      cursor: grab;
+    }
+    #graphCanvas.panning { cursor: grabbing; }
+    #graphCanvas.fixed-mode { cursor: default; }
+    #graphCanvas.fixed-mode .node-g { cursor: pointer; }
+    #graphCanvas.fixed-mode .node-g:active { cursor: pointer; }
+
+    .link-line {
+      stroke: #94A3B8;
+      stroke-opacity: 0.55;
+      fill: none;
+      transition: stroke 0.18s, stroke-opacity 0.18s, stroke-width 0.18s;
+    }
+    .link-line.child-link {
+      stroke: #60A5FA;
+      stroke-dasharray: 4 4;
+      stroke-opacity: 0.7;
+    }
+    .link-line.active {
+      stroke: #0F172A;
+      stroke-opacity: 0.9;
+    }
+    .link-line.dimmed {
+      stroke-opacity: 0.12;
+    }
+
+    .link-label-g {
+      pointer-events: none;
+      transition: opacity 0.18s;
+    }
+    .link-label-g.dimmed { opacity: 0.12; }
+
+    .node-g {
+      cursor: grab;
+      transition: opacity 0.18s;
+    }
+    .node-g:active { cursor: grabbing; }
+    .node-g.dimmed { opacity: 0.22; }
+
+    /* Minimal Floating Top Bar */
+    .top-bar {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    .pill-group {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+    }
+
+    .pill-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, color 0.14s;
+    }
+    .pill-btn:hover { color: var(--ink); }
+    .pill-btn.active {
+      background: var(--ink);
+      color: #FFFFFF;
+    }
+
+    .sum-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .sum-badge.ok { background: var(--winner-soft); color: var(--winner); }
+    .sum-badge.err { background: var(--squeezed-soft); color: var(--squeezed); }
+
+    /* Bottom-Left Compact Legend */
+    .legend-bar {
+      position: fixed;
+      left: 18px;
+      bottom: 18px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--surface);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 11.5px;
+      color: var(--muted);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .dot.winner { background: var(--winner); }
+    .dot.normal { background: var(--normal); }
+    .dot.squeezed { background: var(--squeezed); }
+
+    /* Bottom-Right Ultra-Compact Node Popover (only appears on click) */
+    .node-popover {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      width: 272px;
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+      z-index: 25;
+      display: none;
+    }
+    .node-popover.open { display: block; }
+
+    .pop-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .pop-title { font-size: 15px; font-weight: 800; }
+    .pop-close {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 16px;
+      cursor: pointer;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+
+    .pop-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 11px;
+    }
+    .pop-stat {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 8px;
+      padding: 6px 8px;
+    }
+    .pop-stat-k { font-size: 10.5px; color: var(--muted); }
+    .pop-stat-v { font-size: 14px; font-weight: 800; margin-top: 1px; }
+
+    .ratio-bar {
+      height: 7px;
+      border-radius: 99px;
+      background: #E2E8F0;
+      overflow: hidden;
+      display: flex;
+      margin-bottom: 4px;
+    }
+    .ratio-cost { background: #94A3B8; height: 100%; }
+    .ratio-profit { background: var(--winner); height: 100%; }
+    .ratio-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .players-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 11px;
+    }
+    .p-chip {
+      font-size: 11px;
+      background: #F1F5F9;
+      color: var(--ink);
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-weight: 500;
+    }
+
+    .btn-drill {
+      width: 100%;
+      border: none;
+      background: var(--ink);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn-drill:hover { background: #1E293B; }
+
+    /* Schema JSON Modal */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: min(760px, 94vw);
+      height: min(600px, 84vh);
+      background: #fff;
+      border-radius: 14px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.24);
+    }
+    .modal-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .modal-ta {
+      flex: 1;
+      border: none;
+      padding: 14px 16px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      background: #0F172A;
+      color: #E2E8F0;
+      resize: none;
+      outline: none;
+    }
+    .modal-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #F8FAFC;
+    }
+    .btn-sm {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .btn-sm.primary {
+      border-color: var(--ink);
+      background: var(--ink);
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <!-- Floating Minimal Top Controls -->
+  <div class="top-bar">
+    <div class="pill-group" id="casePills"></div>
+
+    <div class="pill-group" id="modePills">
+      <button class="pill-btn active" data-mode="free">自由网状</button>
+      <button class="pill-btn" data-mode="fixed">固定版图</button>
+    </div>
+
+    <div class="pill-group" id="metricPills">
+      <button class="pill-btn active" data-metric="profitShare">利润占比 %</button>
+      <button class="pill-btn" data-metric="marginPct">环节毛利率 %</button>
+      <button class="pill-btn" data-metric="unitAmount">单笔分账 ¥</button>
+    </div>
+
+    <div class="pill-group">
+      <span class="sum-badge ok tabular" id="sumBadge">利润池 100%</span>
+      <button class="pill-btn" id="btnReset">重置</button>
+      <button class="pill-btn" id="btnJson">JSON</button>
+    </div>
+  </div>
+
+  <!-- Full-Viewport Force Network Graph -->
+  <svg id="graphCanvas"></svg>
+
+  <!-- Minimal Bottom-Left Legend -->
+  <div class="legend-bar">
+    <span class="legend-item"><span class="dot winner"></span>高利赢家</span>
+    <span class="legend-item"><span class="dot normal"></span>常规链节</span>
+    <span class="legend-item"><span class="dot squeezed"></span>薄利承压</span>
+    <span style="color:#CBD5E1;">|</span>
+    <span id="legendHint">拖拽移动 · 滚轮缩放 · 点 + 展开下级</span>
+  </div>
+
+  <!-- Compact Popover (Click a Node) -->
+  <div class="node-popover" id="nodePopover"></div>
+
+  <!-- Schema JSON Live Editor -->
+  <div class="modal-bg" id="jsonModal">
+    <div class="modal">
+      <div class="modal-head">
+        <span>Schema JSON（修改利润占比 / 增删节点后实时重绘网状图）</span>
+        <button class="btn-sm" id="btnCloseJson">关闭</button>
+      </div>
+      <textarea class="modal-ta" id="jsonTa" spellcheck="false"></textarea>
+      <div class="modal-foot">
+        <span id="jsonErr" style="font-size:12px; color:var(--squeezed); font-weight:600;"></span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-sm" id="btnResetJson">恢复默认</button>
+          <button class="btn-sm primary" id="btnApplyJson">应用渲染</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./graph-schema.js"></script>
+  <script>
+    (function () {
+      const SVG_NS = "http://www.w3.org/2000/svg";
+      const schemas = window.PROFIT_NETWORK_SCHEMAS.map(s => structuredClone(s));
+      const originalSchemas = window.PROFIT_NETWORK_SCHEMAS.map(s => structuredClone(s));
+
+      const state = {
+        schemaIdx: 0,
+        viewMode: "free", // free | fixed
+        metric: "profitShare", // profitShare | marginPct | unitAmount
+        selectedId: null,
+        expandedIds: new Set(),
+        nodes: [],
+        links: [],
+        cam: { x: 0, y: 0, k: 1 },
+        dragNode: null,
+        isPanning: false,
+        panStart: { x: 0, y: 0 },
+        camStart: { x: 0, y: 0 },
+        pointerMoved: false,
+        alpha: 1,
+        rafId: null
+      };
+
+      const svg = document.getElementById("graphCanvas");
+      const casePills = document.getElementById("casePills");
+      const modePills = document.getElementById("modePills");
+      const metricPills = document.getElementById("metricPills");
+      const legendHint = document.getElementById("legendHint");
+      const sumBadge = document.getElementById("sumBadge");
+      const popover = document.getElementById("nodePopover");
+      const jsonModal = document.getElementById("jsonModal");
+      const jsonTa = document.getElementById("jsonTa");
+      const jsonErr = document.getElementById("jsonErr");
+
+      const TIER_COLORS = {
+        root: "#0F172A",
+        winner: "#059669",
+        normal: "#334155",
+        squeezed: "#E11D48",
+        child: "#2563EB"
+      };
+
+      function currentSchema() { return schemas[state.schemaIdx]; }
+
+      function nodeRadius(n) {
+        if (n.isRoot) return 54;
+        if (n.isChild) return Math.max(30, Math.min(40, 28 + (n.profitShare || 0) * 0.65));
+        const val = state.metric === "marginPct" ? (n.marginPct || 0) * 0.45 : (n.profitShare || 0);
+        return Math.max(38, Math.min(60, 34 + val * 0.85));
+      }
+
+      function metricDisplay(n) {
+        const s = currentSchema();
+        if (n.isRoot) return `${s.trigger.currency}${s.trigger.unitPrice.toFixed(2)}`;
+        if (state.metric === "profitShare") return `${n.profitShare ?? 0}%`;
+        if (state.metric === "marginPct") return `${n.marginPct ?? 0}%`;
+        const amt = Number(n.unitAmount || 0);
+        return amt > 0 ? `${s.trigger.currency}${amt.toFixed(2)}` : "衍生";
+      }
+
+      function ringFraction(n) {
+        if (n.isRoot) return 1;
+        if (state.metric === "profitShare") return Math.min(1, Math.max(0, (n.profitShare || 0) / 100));
+        if (state.metric === "marginPct") return Math.min(1, Math.max(0, (n.marginPct || 0) / 100));
+        const up = currentSchema().trigger.unitPrice || 1;
+        return Math.min(1, Math.max(0, (n.unitAmount || 0) / up));
+      }
+
+      function computeFixedTargets() {
+        const cx = window.innerWidth / 2;
+        const cy = window.innerHeight / 2 + 12;
+        const hasExpanded = state.expandedIds.size > 0;
+        const maxR = Math.min(window.innerWidth * 0.44, window.innerHeight * 0.42);
+        const primaryRx = hasExpanded ? Math.min(window.innerWidth * 0.27, maxR * 0.78) : Math.min(window.innerWidth * 0.31, maxR * 0.92);
+        const primaryRy = hasExpanded ? Math.min(window.innerHeight * 0.27, maxR * 0.74) : Math.min(window.innerHeight * 0.30, maxR * 0.86);
+        const childDist = Math.max(106, Math.min(138, maxR * 0.42));
+
+        const primaryNodes = state.nodes.filter(n => !n.isRoot && !n.isChild);
+        const angleMap = new Map();
+
+        state.nodes.forEach(n => {
+          if (n.isRoot) {
+            n.tx = cx;
+            n.ty = cy;
+          }
+        });
+
+        primaryNodes.forEach((n, idx) => {
+          const angle = (idx / Math.max(1, primaryNodes.length)) * Math.PI * 2 - Math.PI / 2;
+          angleMap.set(n.id, angle);
+          n.tx = cx + Math.cos(angle) * primaryRx;
+          n.ty = cy + Math.sin(angle) * primaryRy;
+        });
+
+        // Position expanded children cleanly on an outer radial arc around their parent
+        const childrenByParent = new Map();
+        state.nodes.filter(n => n.isChild).forEach(ch => {
+          if (!childrenByParent.has(ch.parentId)) childrenByParent.set(ch.parentId, []);
+          childrenByParent.get(ch.parentId).push(ch);
+        });
+
+        childrenByParent.forEach((list, parentId) => {
+          const parent = state.nodes.find(n => n.id === parentId);
+          const baseAngle = angleMap.get(parentId) ?? 0;
+          const stepAngle = Math.min(0.62, 1.3 / Math.max(1, list.length));
+          list.forEach((ch, idx) => {
+            const offset = (idx - (list.length - 1) / 2) * stepAngle;
+            const a = baseAngle + offset;
+            ch.tx = Math.max(54, Math.min(window.innerWidth - 54, parent.tx + Math.cos(a) * childDist));
+            ch.ty = Math.max(82, Math.min(window.innerHeight - 66, parent.ty + Math.sin(a) * childDist));
+          });
+        });
+
+        return { cx, cy, primaryRx, primaryRy };
+      }
+
+      function syncModeUI() {
+        const isFixed = state.viewMode === "fixed";
+        svg.classList.toggle("fixed-mode", isFixed);
+        modePills.querySelectorAll(".pill-btn").forEach(b => {
+          b.classList.toggle("active", b.dataset.mode === state.viewMode);
+        });
+        legendHint.textContent = isFixed
+          ? "固定版图已锁定（不可拖动）· 点击节点高亮链路 · 点 + 展开下级"
+          : "拖拽移动 · 滚轮缩放 · 点 + 展开下级";
+        if (orbitG) {
+          orbitG.style.display = isFixed ? "block" : "none";
+        }
+      }
+
+      function buildGraph(preservePos = false) {
+        const s = currentSchema();
+        const oldMap = new Map(state.nodes.map(n => [n.id, n]));
+        const cx = window.innerWidth / 2;
+        const cy = window.innerHeight / 2;
+
+        const nextNodes = [];
+        const rootOld = oldMap.get(s.trigger.id);
+        nextNodes.push({
+          id: s.trigger.id,
+          label: s.trigger.label,
+          isRoot: true,
+          tier: "root",
+          x: preservePos && rootOld ? rootOld.x : cx,
+          y: preservePos && rootOld ? rootOld.y : cy,
+          vx: 0,
+          vy: 0
+        });
+
+        const count = s.nodes.length;
+        s.nodes.forEach((raw, idx) => {
+          const prev = oldMap.get(raw.id);
+          const angle = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 2;
+          const dist = Math.min(window.innerWidth, window.innerHeight) * 0.30;
+          const node = {
+            ...raw,
+            isRoot: false,
+            isChild: false,
+            x: preservePos && prev ? prev.x : cx + Math.cos(angle) * dist,
+            y: preservePos && prev ? prev.y : cy + Math.sin(angle) * dist,
+            vx: 0,
+            vy: 0
+          };
+          nextNodes.push(node);
+
+          // Spawn expanded children directly into the network
+          if (state.expandedIds.has(raw.id) && Array.isArray(raw.children)) {
+            raw.children.forEach((ch, cIdx) => {
+              const prevCh = oldMap.get(ch.id);
+              const spread = (cIdx - (raw.children.length - 1) / 2) * 0.55;
+              const ca = angle + spread;
+              nextNodes.push({
+                ...ch,
+                parentId: raw.id,
+                isRoot: false,
+                isChild: true,
+                tier: "child",
+                x: preservePos && prevCh ? prevCh.x : node.x + Math.cos(ca) * 115,
+                y: preservePos && prevCh ? prevCh.y : node.y + Math.sin(ca) * 115,
+                vx: 0,
+                vy: 0
+              });
+            });
+          }
+        });
+
+        const nodeById = new Map(nextNodes.map(n => [n.id, n]));
+        const nextLinks = [];
+        s.links.forEach(l => {
+          const src = nodeById.get(l.source);
+          const tgt = nodeById.get(l.target);
+          if (src && tgt) nextLinks.push({ source: src, target: tgt, label: l.label || "", isChild: false });
+        });
+
+        nextNodes.forEach(n => {
+          if (n.isChild && nodeById.has(n.parentId)) {
+            nextLinks.push({ source: nodeById.get(n.parentId), target: n, label: "", isChild: true });
+          }
+        });
+
+        state.nodes = nextNodes;
+        state.links = nextLinks;
+        state.alpha = 0.85;
+
+        computeFixedTargets();
+        if (state.viewMode === "fixed" && !preservePos) {
+          state.nodes.forEach(n => { n.x = n.tx; n.y = n.ty; });
+        }
+
+        updateSumBadge();
+        mountSvgDom();
+        syncModeUI();
+        startSimulation();
+      }
+
+      function updateSumBadge() {
+        const s = currentSchema();
+        const total = s.nodes.reduce((acc, n) => acc + Number(n.profitShare || 0), 0);
+        const ok = Math.abs(total - 100) < 0.1;
+        sumBadge.className = `sum-badge tabular ${ok ? "ok" : "err"}`;
+        sumBadge.textContent = ok ? `全链利润池 ${total}%` : `利润占比合计 ${total}% ≠ 100%`;
+      }
+
+      function createSvgEl(tag, attrs = {}) {
+        const el = document.createElementNS(SVG_NS, tag);
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        return el;
+      }
+
+      let worldG, orbitG, linksG, labelsG, nodesG;
+
+      function mountSvgDom() {
+        svg.innerHTML = "";
+        const defs = createSvgEl("defs");
+        const marker = createSvgEl("marker", {
+          id: "arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
+          markerWidth: "5.5", markerHeight: "5.5", orient: "auto-start-reverse"
+        });
+        marker.appendChild(createSvgEl("path", { d: "M 0 1.5 L 9 5 L 0 8.5 z", fill: "#94A3B8" }));
+        defs.appendChild(marker);
+
+        const markerActive = createSvgEl("marker", {
+          id: "arrow-active", viewBox: "0 0 10 10", refX: "9", refY: "5",
+          markerWidth: "6", markerHeight: "6", orient: "auto-start-reverse"
+        });
+        markerActive.appendChild(createSvgEl("path", { d: "M 0 1.5 L 9 5 L 0 8.5 z", fill: "#0F172A" }));
+        defs.appendChild(markerActive);
+        svg.appendChild(defs);
+
+        worldG = createSvgEl("g");
+        orbitG = createSvgEl("g", { style: "pointer-events:none;" });
+        linksG = createSvgEl("g");
+        labelsG = createSvgEl("g");
+        nodesG = createSvgEl("g");
+        worldG.appendChild(orbitG);
+        worldG.appendChild(linksG);
+        worldG.appendChild(labelsG);
+        worldG.appendChild(nodesG);
+        svg.appendChild(worldG);
+
+        // Draw subtle geometric guide ellipse for fixed layout mode
+        const geom = computeFixedTargets();
+        orbitG.appendChild(createSvgEl("ellipse", {
+          cx: geom.cx, cy: geom.cy, rx: geom.primaryRx, ry: geom.primaryRy,
+          fill: "none", stroke: "#CBD5E1", "stroke-width": 1.2, "stroke-dasharray": "5 6", opacity: 0.75
+        }));
+        orbitG.style.display = state.viewMode === "fixed" ? "block" : "none";
+
+        // Link elements
+        state.links.forEach(l => {
+          const line = createSvgEl("line", {
+            class: `link-line ${l.isChild ? "child-link" : ""}`,
+            "stroke-width": l.isChild ? 1.4 : 1.8,
+            "marker-end": l.isChild ? "" : "url(#arrow)"
+          });
+          linksG.appendChild(line);
+          l._lineEl = line;
+
+          if (l.label) {
+            const lg = createSvgEl("g", { class: "link-label-g" });
+            const rect = createSvgEl("rect", {
+              rx: 8, ry: 8, height: 18, width: Math.max(46, l.label.length * 11 + 14),
+              fill: "#FFFFFF", stroke: "#E2E8F0", "stroke-width": 1
+            });
+            const txt = createSvgEl("text", {
+              "text-anchor": "middle", "dominant-baseline": "central",
+              "font-size": 10.5, "font-weight": 600, fill: "#64748B"
+            });
+            txt.textContent = l.label;
+            lg.appendChild(rect);
+            lg.appendChild(txt);
+            labelsG.appendChild(lg);
+            l._labelG = lg;
+            l._labelW = Number(rect.getAttribute("width"));
+          }
+        });
+
+        // Node elements
+        state.nodes.forEach(n => {
+          const r = nodeRadius(n);
+          const color = TIER_COLORS[n.tier] || TIER_COLORS.normal;
+          const g = createSvgEl("g", { class: "node-g", "data-id": n.id });
+
+          // Outer subtle aura for root / expanded
+          if (n.isRoot) {
+            g.appendChild(createSvgEl("circle", {
+              r: r + 8, fill: "none", stroke: "#0F172A", "stroke-opacity": 0.14, "stroke-width": 1.5, "stroke-dasharray": "4 4"
+            }));
+          }
+
+          // Main fill disk
+          const disk = createSvgEl("circle", {
+            r: r,
+            fill: n.isRoot ? "#0F172A" : "#FFFFFF",
+            stroke: n.isRoot ? "#0F172A" : "#E2E8F0",
+            "stroke-width": n.isRoot ? 2 : 1.5,
+            filter: "drop-shadow(0 4px 12px rgba(15,23,42,0.08))"
+          });
+          g.appendChild(disk);
+          n._diskEl = disk;
+
+          // Radial progress ring representing Profit Share / Margin %
+          if (!n.isRoot) {
+            const ringR = r - 4;
+            const circ = 2 * Math.PI * ringR;
+            const track = createSvgEl("circle", {
+              r: ringR, fill: "none", stroke: "#F1F5F9", "stroke-width": 4.5
+            });
+            const arc = createSvgEl("circle", {
+              r: ringR, fill: "none", stroke: color, "stroke-width": 4.5,
+              "stroke-linecap": "round",
+              "stroke-dasharray": `${(circ * ringFraction(n)).toFixed(2)} ${circ.toFixed(2)}`,
+              transform: "rotate(-90)"
+            });
+            g.appendChild(track);
+            g.appendChild(arc);
+            n._arcEl = arc;
+            n._ringR = ringR;
+          }
+
+          // Big Metric Number inside orb
+          const valText = createSvgEl("text", {
+            y: n.isRoot ? -7 : -5,
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            "font-size": n.isRoot ? 15 : (n.isChild ? 13 : 17),
+            "font-weight": 800,
+            fill: n.isRoot ? "#FFFFFF" : color,
+            style: "font-variant-numeric: tabular-nums; pointer-events:none;"
+          });
+          valText.textContent = metricDisplay(n);
+          g.appendChild(valText);
+          n._valEl = valText;
+
+          // Short Node Label inside orb
+          const nameText = createSvgEl("text", {
+            y: n.isRoot ? 13 : 13,
+            "text-anchor": "middle",
+            "dominant-baseline": "central",
+            "font-size": n.isChild ? 10 : 11.5,
+            "font-weight": 600,
+            fill: n.isRoot ? "#CBD5E1" : "#0F172A",
+            style: "pointer-events:none;"
+          });
+          nameText.textContent = n.label.length > 7 ? n.label.slice(0, 6) + "…" : n.label;
+          g.appendChild(nameText);
+
+          // Tiny expand indicator dot if node has children
+          if (!n.isRoot && !n.isChild && n.children?.length) {
+            const isExp = state.expandedIds.has(n.id);
+            const badgeG = createSvgEl("g", {
+              transform: `translate(${r * 0.72}, ${r * 0.72})`,
+              style: "cursor:pointer;"
+            });
+            badgeG.appendChild(createSvgEl("circle", {
+              r: 9, fill: isExp ? "#2563EB" : "#FFFFFF", stroke: isExp ? "#2563EB" : "#CBD5E1", "stroke-width": 1.2
+            }));
+            const bt = createSvgEl("text", {
+              "text-anchor": "middle", "dominant-baseline": "central",
+              "font-size": 11, "font-weight": 700, fill: isExp ? "#FFFFFF" : "#475569",
+              style: "pointer-events:none;"
+            });
+            bt.textContent = isExp ? "−" : "+";
+            badgeG.appendChild(bt);
+            badgeG.addEventListener("mousedown", (e) => {
+              e.stopPropagation();
+              toggleExpand(n.id);
+            });
+            g.appendChild(badgeG);
+          }
+
+          // Pointer interactions on node
+          g.addEventListener("mousedown", (e) => {
+            e.stopPropagation();
+            if (state.viewMode === "fixed") {
+              state.selectedId = state.selectedId === n.id ? null : n.id;
+              applySelectionStyles();
+              renderPopover();
+              return;
+            }
+            state.dragNode = n;
+            state.pointerMoved = false;
+            n.fx = n.x;
+            n.fy = n.y;
+            state.alpha = Math.max(state.alpha, 0.35);
+          });
+
+          g.addEventListener("dblclick", (e) => {
+            e.stopPropagation();
+            if (!n.isRoot && !n.isChild && n.children?.length) {
+              toggleExpand(n.id);
+            }
+          });
+
+          nodesG.appendChild(g);
+          n._gEl = g;
+        });
+
+        applySelectionStyles();
+        renderPositions();
+      }
+
+      function toggleExpand(nodeId) {
+        if (state.expandedIds.has(nodeId)) state.expandedIds.delete(nodeId);
+        else state.expandedIds.add(nodeId);
+        buildGraph(true);
+        renderPopover();
+      }
+
+      function applySelectionStyles() {
+        const sel = state.selectedId;
+        const neighborIds = new Set();
+        if (sel) {
+          neighborIds.add(sel);
+          state.links.forEach(l => {
+            if (l.source.id === sel) neighborIds.add(l.target.id);
+            if (l.target.id === sel) neighborIds.add(l.source.id);
+          });
+        }
+
+        state.nodes.forEach(n => {
+          const dimmed = sel && !neighborIds.has(n.id);
+          n._gEl.classList.toggle("dimmed", Boolean(dimmed));
+          if (!n.isRoot && n._diskEl) {
+            n._diskEl.setAttribute("stroke", n.id === sel ? "#0F172A" : "#E2E8F0");
+            n._diskEl.setAttribute("stroke-width", n.id === sel ? 2.5 : 1.5);
+          }
+        });
+
+        state.links.forEach(l => {
+          const isAct = sel && (l.source.id === sel || l.target.id === sel);
+          const isDim = sel && !isAct;
+          l._lineEl.classList.toggle("active", Boolean(isAct));
+          l._lineEl.classList.toggle("dimmed", Boolean(isDim));
+          if (!l.isChild) {
+            l._lineEl.setAttribute("marker-end", isAct ? "url(#arrow-active)" : "url(#arrow)");
+          }
+          if (l._labelG) l._labelG.classList.toggle("dimmed", Boolean(isDim));
+        });
+      }
+
+      function renderPopover() {
+        const n = state.nodes.find(x => x.id === state.selectedId);
+        if (!n || n.isRoot) {
+          popover.classList.remove("open");
+          return;
+        }
+        const s = currentSchema();
+        const isExp = state.expandedIds.has(n.id);
+        const costPct = n.costPct ?? Math.max(0, 100 - (n.marginPct || 0));
+        const marginPct = n.marginPct ?? 0;
+
+        popover.innerHTML = `
+          <div class="pop-head">
+            <span class="pop-title">${n.label}</span>
+            <button class="pop-close" id="btnPopClose">×</button>
+          </div>
+          <div class="pop-stats tabular">
+            <div class="pop-stat">
+              <div class="pop-stat-k">全链利润占比</div>
+              <div class="pop-stat-v" style="color:${TIER_COLORS[n.tier] || "#0F172A"}">${n.profitShare ?? 0}%</div>
+            </div>
+            <div class="pop-stat">
+              <div class="pop-stat-k">环节毛利率</div>
+              <div class="pop-stat-v">${marginPct}%</div>
+            </div>
+            <div class="pop-stat">
+              <div class="pop-stat-k">单笔分账</div>
+              <div class="pop-stat-v">${n.unitAmount > 0 ? s.trigger.currency + Number(n.unitAmount).toFixed(2) : "衍生"}</div>
+            </div>
+          </div>
+          <div class="ratio-bar">
+            <div class="ratio-cost" style="width:${costPct}%"></div>
+            <div class="ratio-profit" style="width:${100 - costPct}%"></div>
+          </div>
+          <div class="ratio-labels tabular">
+            <span>成本占比 ${costPct}%</span>
+            <span>毛利空间 ${100 - costPct}%</span>
+          </div>
+          ${n.players?.length ? `
+            <div class="players-row">
+              ${n.players.map(p => `<span class="p-chip">${p}</span>`).join("")}
+            </div>
+          ` : ""}
+          ${!n.isChild && n.children?.length ? `
+            <button class="btn-drill" id="btnPopDrill">
+              ${isExp ? "收起下级节点" : `展开下级节点 (+${n.children.length})`}
+            </button>
+          ` : ""}
+        `;
+        popover.classList.add("open");
+
+        document.getElementById("btnPopClose").addEventListener("click", () => {
+          state.selectedId = null;
+          applySelectionStyles();
+          renderPopover();
+        });
+        const drillBtn = document.getElementById("btnPopDrill");
+        if (drillBtn) {
+          drillBtn.addEventListener("click", () => toggleExpand(n.id));
+        }
+      }
+
+      // Lightweight Physics (Free Mode) or Smooth Geometric Lock (Fixed Mode)
+      function tickPhysics() {
+        if (state.viewMode === "fixed") {
+          // Smoothly lock camera back to identity and glide nodes onto fixed concentric positions
+          state.cam.x += (0 - state.cam.x) * 0.22;
+          state.cam.y += (0 - state.cam.y) * 0.22;
+          state.cam.k += (1 - state.cam.k) * 0.22;
+          if (Math.abs(state.cam.x) < 0.2) state.cam.x = 0;
+          if (Math.abs(state.cam.y) < 0.2) state.cam.y = 0;
+          if (Math.abs(state.cam.k - 1) < 0.002) state.cam.k = 1;
+
+          state.nodes.forEach(n => {
+            n.vx = 0;
+            n.vy = 0;
+            const dx = (n.tx ?? n.x) - n.x;
+            const dy = (n.ty ?? n.y) - n.y;
+            if (Math.hypot(dx, dy) < 0.35) {
+              n.x = n.tx ?? n.x;
+              n.y = n.ty ?? n.y;
+            } else {
+              n.x += dx * 0.2;
+              n.y += dy * 0.2;
+            }
+          });
+          return;
+        }
+
+        const nodes = state.nodes;
+        const links = state.links;
+        const cx = window.innerWidth / 2;
+        const cy = window.innerHeight / 2;
+
+        // 1. Repulsion & collision avoidance between every pair of nodes
+        for (let i = 0; i < nodes.length; i++) {
+          for (let j = i + 1; j < nodes.length; j++) {
+            const a = nodes[i], b = nodes[j];
+            let dx = b.x - a.x;
+            let dy = b.y - a.y;
+            let dist = Math.hypot(dx, dy) || 0.01;
+            const minGap = nodeRadius(a) + nodeRadius(b) + 56;
+            const repulse = 4800 / (dist * dist);
+            const fx = (dx / dist) * repulse;
+            const fy = (dy / dist) * repulse;
+            a.vx -= fx; a.vy -= fy;
+            b.vx += fx; b.vy += fy;
+
+            if (dist < minGap) {
+              const push = (minGap - dist) * 0.14;
+              const px = (dx / dist) * push;
+              const py = (dy / dist) * push;
+              a.vx -= px; a.vy -= py;
+              b.vx += px; b.vy += py;
+            }
+          }
+        }
+
+        // 2. Spring attraction along edges
+        links.forEach(l => {
+          const a = l.source, b = l.target;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 0.01;
+          const targetLen = l.isChild ? 128 : 225;
+          const k = l.isChild ? 0.045 : 0.025;
+          const f = (dist - targetLen) * k;
+          const fx = (dx / dist) * f;
+          const fy = (dy / dist) * f;
+          a.vx += fx; a.vy += fy;
+          b.vx -= fx; b.vy -= fy;
+        });
+
+        // 3. Gentle centering gravity
+        nodes.forEach(n => {
+          const pull = n.isRoot ? 0.05 : 0.008;
+          n.vx += (cx - n.x) * pull;
+          n.vy += (cy - n.y) * pull;
+
+          if (n.fx !== undefined && n.fy !== undefined) {
+            n.x = n.fx; n.y = n.fy;
+            n.vx = 0; n.vy = 0;
+          } else {
+            n.vx *= 0.78;
+            n.vy *= 0.78;
+            n.x += n.vx * state.alpha;
+            n.y += n.vy * state.alpha;
+          }
+        });
+
+        state.alpha = Math.max(0.015, state.alpha * 0.985);
+      }
+
+      function renderPositions() {
+        if (!worldG) return;
+        worldG.setAttribute("transform", `translate(${state.cam.x}, ${state.cam.y}) scale(${state.cam.k})`);
+
+        state.links.forEach(l => {
+          const a = l.source, b = l.target;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const rA = nodeRadius(a) + 3;
+          const rB = nodeRadius(b) + (l.isChild ? 3 : 8);
+          const x1 = a.x + (dx / dist) * rA;
+          const y1 = a.y + (dy / dist) * rA;
+          const x2 = b.x - (dx / dist) * rB;
+          const y2 = b.y - (dy / dist) * rB;
+
+          l._lineEl.setAttribute("x1", x1);
+          l._lineEl.setAttribute("y1", y1);
+          l._lineEl.setAttribute("x2", x2);
+          l._lineEl.setAttribute("y2", y2);
+
+          if (l._labelG) {
+            const mx = (x1 + x2) / 2;
+            const my = (y1 + y2) / 2;
+            l._labelG.setAttribute("transform", `translate(${mx}, ${my})`);
+            const rect = l._labelG.firstChild;
+            rect.setAttribute("x", -l._labelW / 2);
+            rect.setAttribute("y", -9);
+          }
+        });
+
+        state.nodes.forEach(n => {
+          n._gEl.setAttribute("transform", `translate(${n.x}, ${n.y})`);
+        });
+      }
+
+      function startSimulation() {
+        if (state.rafId) cancelAnimationFrame(state.rafId);
+        function loop() {
+          tickPhysics();
+          renderPositions();
+          state.rafId = requestAnimationFrame(loop);
+        }
+        state.rafId = requestAnimationFrame(loop);
+      }
+
+      // Pointer & Camera Controls
+      function screenToWorld(clientX, clientY) {
+        return {
+          x: (clientX - state.cam.x) / state.cam.k,
+          y: (clientY - state.cam.y) / state.cam.k
+        };
+      }
+
+      svg.addEventListener("mousedown", (e) => {
+        if (state.viewMode === "fixed") {
+          state.selectedId = null;
+          applySelectionStyles();
+          renderPopover();
+          return;
+        }
+        if (state.dragNode) return;
+        state.isPanning = true;
+        state.pointerMoved = false;
+        svg.classList.add("panning");
+        state.panStart = { x: e.clientX, y: e.clientY };
+        state.camStart = { x: state.cam.x, y: state.cam.y };
+      });
+
+      window.addEventListener("mousemove", (e) => {
+        if (state.dragNode) {
+          state.pointerMoved = true;
+          const p = screenToWorld(e.clientX, e.clientY);
+          state.dragNode.fx = p.x;
+          state.dragNode.fy = p.y;
+          state.alpha = Math.max(state.alpha, 0.35);
+        } else if (state.isPanning) {
+          const dx = e.clientX - state.panStart.x;
+          const dy = e.clientY - state.panStart.y;
+          if (Math.hypot(dx, dy) > 3) state.pointerMoved = true;
+          state.cam.x = state.camStart.x + dx;
+          state.cam.y = state.camStart.y + dy;
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        if (state.dragNode) {
+          const clicked = state.dragNode;
+          delete clicked.fx;
+          delete clicked.fy;
+          state.dragNode = null;
+          if (!state.pointerMoved) {
+            state.selectedId = state.selectedId === clicked.id ? null : clicked.id;
+            applySelectionStyles();
+            renderPopover();
+          }
+        } else if (state.isPanning) {
+          state.isPanning = false;
+          svg.classList.remove("panning");
+          if (!state.pointerMoved) {
+            state.selectedId = null;
+            applySelectionStyles();
+            renderPopover();
+          }
+        }
+      });
+
+      svg.addEventListener("wheel", (e) => {
+        if (state.viewMode === "fixed") return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        const nextK = Math.min(2.2, Math.max(0.45, state.cam.k * factor));
+        const mx = e.clientX;
+        const my = e.clientY;
+        state.cam.x = mx - ((mx - state.cam.x) / state.cam.k) * nextK;
+        state.cam.y = my - ((my - state.cam.y) / state.cam.k) * nextK;
+        state.cam.k = nextK;
+      }, { passive: false });
+
+      // UI Controls
+      function renderCasePills() {
+        casePills.innerHTML = schemas.map((s, idx) => `
+          <button class="pill-btn ${idx === state.schemaIdx ? "active" : ""}" data-idx="${idx}">
+            ${s.trigger.label}
+          </button>
+        `).join("");
+        casePills.querySelectorAll(".pill-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            state.schemaIdx = Number(btn.dataset.idx);
+            state.selectedId = null;
+            state.expandedIds.clear();
+            state.cam = { x: 0, y: 0, k: 1 };
+            renderCasePills();
+            buildGraph(false);
+            renderPopover();
+          });
+        });
+      }
+
+      modePills.querySelectorAll(".pill-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.viewMode = btn.dataset.mode;
+          state.dragNode = null;
+          state.isPanning = false;
+          svg.classList.remove("panning");
+          if (state.viewMode === "fixed") {
+            const geom = computeFixedTargets();
+            if (orbitG && orbitG.firstChild) {
+              orbitG.firstChild.setAttribute("cx", geom.cx);
+              orbitG.firstChild.setAttribute("cy", geom.cy);
+              orbitG.firstChild.setAttribute("rx", geom.primaryRx);
+              orbitG.firstChild.setAttribute("ry", geom.primaryRy);
+            }
+          } else {
+            state.alpha = 0.65;
+          }
+          syncModeUI();
+        });
+      });
+
+      metricPills.querySelectorAll(".pill-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.metric = btn.dataset.metric;
+          metricPills.querySelectorAll(".pill-btn").forEach(b => b.classList.toggle("active", b === btn));
+          buildGraph(true);
+        });
+      });
+
+      document.getElementById("btnReset").addEventListener("click", () => {
+        state.cam = { x: 0, y: 0, k: 1 };
+        state.selectedId = null;
+        state.expandedIds.clear();
+        buildGraph(false);
+        renderPopover();
+      });
+
+      // JSON Live Editor
+      document.getElementById("btnJson").addEventListener("click", () => {
+        jsonTa.value = JSON.stringify(currentSchema(), null, 2);
+        jsonErr.textContent = "";
+        jsonModal.classList.add("open");
+      });
+      document.getElementById("btnCloseJson").addEventListener("click", () => jsonModal.classList.remove("open"));
+      document.getElementById("btnResetJson").addEventListener("click", () => {
+        schemas[state.schemaIdx] = structuredClone(originalSchemas[state.schemaIdx]);
+        jsonTa.value = JSON.stringify(currentSchema(), null, 2);
+        jsonErr.textContent = "";
+        state.expandedIds.clear();
+        renderCasePills();
+        buildGraph(false);
+      });
+      document.getElementById("btnApplyJson").addEventListener("click", () => {
+        try {
+          const parsed = JSON.parse(jsonTa.value);
+          if (!parsed.trigger || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.links)) {
+            throw new Error("需要包含 trigger / nodes / links");
+          }
+          schemas[state.schemaIdx] = parsed;
+          state.selectedId = null;
+          state.expandedIds.clear();
+          renderCasePills();
+          buildGraph(false);
+          renderPopover();
+          jsonModal.classList.remove("open");
+        } catch (err) {
+          jsonErr.textContent = "JSON 错误：" + err.message;
+        }
+      });
+
+      window.addEventListener("resize", () => {
+        if (state.viewMode === "fixed") {
+          const geom = computeFixedTargets();
+          if (orbitG && orbitG.firstChild) {
+            orbitG.firstChild.setAttribute("cx", geom.cx);
+            orbitG.firstChild.setAttribute("cy", geom.cy);
+            orbitG.firstChild.setAttribute("rx", geom.primaryRx);
+            orbitG.firstChild.setAttribute("ry", geom.primaryRy);
+          }
+        } else {
+          state.alpha = Math.max(state.alpha, 0.3);
+        }
+      });
+
+      // Boot
+      renderCasePills();
+      buildGraph(false);
+    })();
+  </script>
+</body>
+</html>

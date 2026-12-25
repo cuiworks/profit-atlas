@@ -1,0 +1,15 @@
+{
+  "name": "p2flat",
+  "version": "1.0.0",
+  "description": "日常商业透视镜 — 输入生活切片，AI 生成 Schema JSON 并以极简商业利润网状图渲染与持久化",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "dev": "node --no-warnings --watch src/server.js",
+    "db:seed": "node --no-warnings src/db/seed.js",
+    "test": "node --no-warnings --test tests/*.test.js"
+  }
+}

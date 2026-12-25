@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>商业利润网状图 · P2Flat</title>
+  <link rel="stylesheet" href="/styles/app.css" />
+</head>
+<body>
+  <!-- Floating Minimal Top Bar -->
+  <header class="top-bar">
+    <div class="top-left">
+      <div class="pill-group" id="homePill">
+        <button type="button" class="pill-btn" id="btnHome" title="返回首页">首页</button>
+      </div>
+      <form class="pill-group prompt-form" id="promptForm">
+        <input
+          type="text"
+          id="promptInput"
+          class="prompt-input"
+          placeholder="输入生活切片，如：夜市15元烤冷面 / 一次98元宠物洗澡"
+          autocomplete="off"
+        />
+        <button type="submit" class="pill-btn active" id="btnGenerate">生成</button>
+      </form>
+    </div>
+
+    <div class="top-right">
+      <div class="pill-group" id="modePills">
+        <button type="button" class="pill-btn" data-mode="free">自由网状</button>
+        <button type="button" class="pill-btn" data-mode="fixed">固定版图</button>
+      </div>
+
+      <div class="pill-group" id="metricPills">
+        <button type="button" class="pill-btn" data-metric="profitShare">利润占比 %</button>
+        <button type="button" class="pill-btn" data-metric="marginPct">净利率 %</button>
+        <button type="button" class="pill-btn" data-metric="unitAmount">单笔利润 ¥</button>
+      </div>
+
+      <div class="pill-group">
+        <button type="button" class="pill-btn" id="btnReset">重置</button>
+        <button type="button" class="pill-btn" id="btnHistory" title="查看已持久化的商业版图">
+          历史 <span class="count-tag tabular" id="historyCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+  <script>
+    (function () {
+      var sp = new URLSearchParams(location.search);
+      var hasId = Boolean(sp.get("id"));
+      document.body.classList.toggle("is-idle", !hasId);
+      var mode = sp.get("mode") === "fixed" ? "fixed" : "free";
+      var rawMetric = sp.get("metric");
+      var metric = rawMetric === "marginPct" || rawMetric === "unitAmount" ? rawMetric : "profitShare";
+      var mBtn = document.querySelector('#modePills [data-mode="' + mode + '"]');
+      if (mBtn) mBtn.classList.add("active");
+      var kBtn = document.querySelector('#metricPills [data-metric="' + metric + '"]');
+      if (kBtn) kBtn.classList.add("active");
+    })();
+  </script>
+
+  <!-- Ambient Idle Landing Stage (Shown when URL has no ?id) -->
+  <section class="idle-stage" id="idleStage" aria-label="开始探索商业利润网">
+    <canvas id="idleCanvas"></canvas>
+    <div class="idle-center">
+      <div class="idle-card">
+        <h1 class="idle-title">透视日常背后的商业利润网</h1>
+        <p class="idle-sub">输入一个生活切片，生成全链路商业节点与利润占比图</p>
+        <form class="idle-form" id="idlePromptForm">
+          <input
+            type="text"
+            id="idlePromptInput"
+            class="idle-input"
+            placeholder="例如：楼下15元鲜果茶、夜市烤冷面、一次98元宠物洗澡..."
+            autocomplete="off"
+          />
+          <button type="submit" class="idle-submit" id="btnIdleGenerate">生成版图</button>
+        </form>
+        <div class="idle-chips" id="idleChips">
+          <button type="button" class="idle-chip" data-prompt="楼下 15 元一杯的鲜果茶">15元鲜果茶</button>
+          <button type="button" class="idle-chip" data-prompt="夜市 15 元一份的烤冷面">夜市烤冷面</button>
+          <button type="button" class="idle-chip" data-prompt="小区门口的快递驿站">快递驿站</button>
+          <button type="button" class="idle-chip" data-prompt="一次 98 元的宠物洗澡">宠物洗澡</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Full-Viewport Profit Network Graph -->
+  <svg id="graphCanvas"></svg>
+
+  <!-- Collapsible History Drawer (SQLite Persisted Graphs) -->
+  <aside class="history-drawer" id="historyDrawer">
+    <div class="drawer-head">
+      <span>已保存商业版图</span>
+      <button type="button" class="icon-close" id="btnCloseHistory">×</button>
+    </div>
+    <div class="drawer-search-wrap">
+      <input type="text" id="historySearch" class="drawer-search" placeholder="搜索历史版图..." />
+    </div>
+    <div class="drawer-list" id="historyList"></div>
+  </aside>
+
+  <!-- Minimal Bottom-Left Legend -->
+  <div class="legend-bar">
+    <span class="legend-item"><span class="dot winner"></span>高利赢家</span>
+    <span class="legend-item"><span class="dot normal"></span>常规链节</span>
+    <span class="legend-item"><span class="dot squeezed"></span>薄利承压</span>
+    <span class="legend-sep">|</span>
+    <span id="legendHint">拖拽移动 · 滚轮缩放 · 点 + 展开下级</span>
+    <span class="legend-sep" id="usageSep" hidden>|</span>
+    <span class="ai-status tabular" id="aiStatus" hidden></span>
+  </div>
+
+  <!-- Compact Popover (Appears only on Node Click) -->
+  <div class="node-popover" id="nodePopover"></div>
+
+  <!-- Conditional Disruptors Popover (Only shown when schema.disruptors is non-empty) -->
+  <div class="disruptor-popover" id="disruptorPopover"></div>
+
+  <!-- Bottom-Right Market Competition Pill + Profit Pool Pill + Help Trigger -->
+  <div class="bottom-right-dock">
+    <button type="button" class="disruptor-pill" id="btnDisruptors" hidden title="查看可能存在的市场份额竞争">
+      <span class="disruptor-dot"></span>
+      <span>市场竞争</span>
+      <span class="disruptor-count tabular" id="disruptorCount">0</span>
+    </button>
+    <div class="profit-pool-pill tabular" id="profitPoolBadge" title="全链条各主节点单笔利润之和">
+      <span>总利润池</span>
+      <strong id="profitPoolVal">—</strong>
+    </div>
+    <button type="button" class="help-fab" id="btnHelp" title="参数与计算方式说明" aria-label="帮助文档">?</button>
+  </div>
+
+  <!-- Non-intrusive Toast Notification -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Help Documentation Modal -->
+  <div class="modal-bg" id="helpModal">
+    <div class="modal help-modal">
+      <div class="modal-head">
+        <span>参数口径与计算方式说明</span>
+        <button type="button" class="btn-sm" id="btnCloseHelp">关闭</button>
+      </div>
+      <div class="help-body">
+        <section class="help-section">
+          <h3>一、核心指标如何计算？</h3>
+          <div class="formula-box">
+            <div class="formula-line"><strong>单笔利润（¥）</strong> = 环节营收基数 × 环节净利率</div>
+            <div class="formula-line"><strong>全链利润占比（%）</strong> = 该节点单笔利润 ÷ 全链总利润池 × 100%</div>
+          </div>
+          <dl class="help-dl">
+            <dt>1. 利润占比 %（默认视图）</dt>
+            <dd>表示消费者完成这一笔消费后，整条商业链产生的「总净利润池」中，该节点分走了百分之几。所有主节点之和恒为 <strong>100%</strong>。节点圆球大小与外圈彩色圆环长度均按该比例缩放。</dd>
+
+            <dt>2. 净利率 %（环节盈利效率）</dt>
+            <dd>表示该节点<strong>自身每做 100 元生意能净赚多少元</strong>（已扣除该环节自身成本与费用，不是毛利率）。</dd>
+
+            <dt>3. 单笔利润 ¥（绝对落袋金额）</dt>
+            <dd>表示在中心锚点这一笔消费（如 ¥12 牛奶）中，该节点实际净赚的绝对金额。各主节点单笔利润之和 = 全链总利润池；圆环进度表示该金额占总利润池的比重。</dd>
+
+            <dt>4. 节点成本占比 vs 净利空间</dt>
+            <dd>点击任意节点后，浮卡中的灰绿对比条表示该环节内部成本与利润的拆分（成本占比 + 净利空间 = 100%）。</dd>
+          </dl>
+        </section>
+
+        <section class="help-section">
+          <h3>二、为什么「净利率 5%」的单笔利润可能比「25%」还高？</h3>
+          <p class="help-p">因为不同环节在这笔消费中的<strong>营收基数不同</strong>：</p>
+          <div class="example-grid tabular">
+            <div class="example-card">
+              <div class="ex-title">无菌包材（高净利 · 小基数）</div>
+              <div class="ex-math">单盒纸盒售价约 ¥0.84 × 净利率 25% = <strong>净赚 ¥0.21</strong></div>
+            </div>
+            <div class="example-card">
+              <div class="ex-title">乳企品牌（薄利 · 大基数）</div>
+              <div class="ex-math">单盒出厂价约 ¥9.60 × 净利率 5% = <strong>净赚 ¥0.48</strong></div>
+            </div>
+          </div>
+          <p class="help-p muted">结论：净利率看「赚钱效率」，单笔利润与利润占比看「最终落袋的钱谁拿得最多」。</p>
+        </section>
+
+        <section class="help-section">
+          <h3>三、颜色与交互说明</h3>
+          <ul class="help-ul">
+            <li><span class="dot winner"></span><strong>绿色（高利赢家）</strong>：全链利润占比高或旱涝保收的收租/品牌/流量节点。</li>
+            <li><span class="dot normal"></span><strong>深灰（常规链节）</strong>：标准供应链、制造或配套服务节点。</li>
+            <li><span class="dot squeezed"></span><strong>红色（薄利承压）</strong>：重资产、强内卷或议价权偏弱的环节。</li>
+            <li><strong>自由网状 / 固定版图</strong>：顶部可切换；固定版图锁定同心轨道不可拖动，自由网状支持拖拽与滚轮缩放。</li>
+            <li><strong>多级深度下钻与持久化</strong>：点任意节点（含已展开的蓝/紫色下级节点）右下角 <code>+</code> 可一路向下继续拆解并自动保存至 SQLite；可在右上角 <code>历史</code> 中切换或删除，视图与展开路径自动同步到 URL。</li>
+            <li><strong>可能存在的市场份额竞争</strong>：每个新生成的版图都会标出正在或可能分流该市场份额的竞争产品与替代形态（点击右下角 <code>市场竞争</code> 查看），支持一键 <code>透视它</code> 查看竞争品的商业利润网。</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- Schema JSON Live Editor Modal (Persists to SQLite) -->
+  <div class="modal-bg" id="jsonModal">
+    <div class="modal">
+      <div class="modal-head">
+        <span>Schema JSON（编辑并持久化到 SQLite，Player 实时重绘）</span>
+        <button type="button" class="btn-sm" id="btnCloseJson">关闭</button>
+      </div>
+      <textarea class="modal-ta" id="jsonTa" spellcheck="false"></textarea>
+      <div class="modal-foot">
+        <span class="json-err" id="jsonErr"></span>
+        <div class="modal-actions">
+          <label class="rebalance-check">
+            <input type="checkbox" id="chkRebalance" />
+            自动归一化利润池至 100%
+          </label>
+          <button type="button" class="btn-sm primary" id="btnSaveJson">保存并渲染</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

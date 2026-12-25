@@ -1,0 +1,1834 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>方案 A · 全景图谱画布型 Player — 商业透视镜</title>
+  <style>
+    :root {
+      --bg-canvas: #F5F7FA;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EEF2F7;
+      --ink-primary: #0F172A;
+      --ink-secondary: #475569;
+      --ink-muted: #64748B;
+      --border-hairline: #DCE3EE;
+      --border-strong: #B9C6D9;
+
+      --accent-blue: #1D4ED8;
+      --accent-blue-soft: #EFF6FF;
+      --signal-winner: #0F766E;
+      --signal-winner-soft: #ECFDF5;
+      --signal-amber: #B45309;
+      --signal-amber-soft: #FFFBEB;
+      --signal-risk: #BE123C;
+      --signal-risk-soft: #FFF1F2;
+
+      --font-sans: "PingFang SC", "Hiragino Sans GB", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      color: var(--ink-primary);
+      background: var(--bg-canvas);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    /* App Shell */
+    .app-shell {
+      display: grid;
+      grid-template-rows: 58px 1fr;
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* Top Command Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 18px;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-hairline);
+      z-index: 30;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--ink-primary);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-blue);
+      background: var(--accent-blue-soft);
+      padding: 2px 7px;
+      border-radius: 99px;
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 22px;
+      background: var(--border-hairline);
+    }
+
+    .case-switcher {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-subtle);
+      padding: 3px;
+      border-radius: 8px;
+    }
+
+    .case-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .case-btn.active {
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .lens-switcher {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      background: var(--bg-subtle);
+      padding: 3px;
+      border-radius: 8px;
+    }
+
+    .lens-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .lens-btn.active {
+      background: var(--ink-primary);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .btn-ghost {
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-surface);
+      color: var(--ink-primary);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
+    .btn-ghost:hover { border-color: var(--border-strong); background: #F8FAFC; }
+
+    /* Main Split Workspace */
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 410px;
+      height: 100%;
+      min-height: 0;
+      position: relative;
+    }
+
+    /* Spatial Canvas Region */
+    .canvas-stage {
+      position: relative;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      background-image: radial-gradient(#CBD5E1 1px, transparent 1px);
+      background-size: 22px 22px;
+      cursor: grab;
+      user-select: none;
+    }
+
+    .canvas-stage.dragging { cursor: grabbing; }
+
+    /* Top floating insight strip inside canvas */
+    .canvas-header-float {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      pointer-events: none;
+    }
+
+    .truth-banner {
+      pointer-events: auto;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 10px 14px;
+      max-width: 720px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+    }
+
+    .truth-title-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 3px;
+      flex-wrap: wrap;
+    }
+
+    .truth-title {
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .truth-meta {
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .truth-text {
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .canvas-controls {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 4px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    .ctrl-btn {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      display: grid;
+      place-items: center;
+    }
+
+    .ctrl-btn:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+    .ctrl-zoom-label { font-size: 11.5px; color: var(--ink-muted); padding: 0 5px; min-width: 42px; text-align: center; }
+
+    /* Pan/Zoom World */
+    .canvas-world {
+      position: absolute;
+      top: 0;
+      left: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    .world-svg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      overflow: visible;
+      pointer-events: none;
+      z-index: 6;
+    }
+
+    .lanes-flex {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      gap: 64px;
+      z-index: 4;
+    }
+
+    .lane-column {
+      width: 284px;
+      flex-shrink: 0;
+      border-radius: var(--radius-lg);
+      background: rgba(255, 255, 255, 0.58);
+      border: 1px dashed #CFD9E6;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .lane-nodes {
+      padding: 14px 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      flex: 1;
+    }
+
+    .lane-header {
+      padding: 10px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      border-bottom: 1px solid #E4EAF2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .lane-count {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      background: var(--bg-subtle);
+      padding: 1px 6px;
+      border-radius: 99px;
+    }
+
+    /* Node Card on Canvas */
+    .node-card {
+      position: relative;
+      width: 100%;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 13px 14px;
+      cursor: pointer;
+      z-index: 5;
+      transition: border-color 0.16s, box-shadow 0.16s, opacity 0.2s, transform 0.16s;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    .node-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
+    }
+
+    .node-card.selected {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14), 0 8px 22px rgba(15, 23, 42, 0.09);
+      z-index: 8;
+    }
+
+    .node-card.dimmed {
+      opacity: 0.36;
+    }
+
+    .node-card.tone-winner { border-top: 3px solid var(--signal-winner); }
+    .node-card.tone-risk { border-top: 3px solid var(--signal-risk); }
+    .node-card.tone-accent { border-top: 3px solid var(--signal-amber); }
+    .node-card.tone-neutral { border-top: 3px solid #64748B; }
+
+    .node-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 6px;
+    }
+
+    .role-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .tone-winner .role-pill { background: var(--signal-winner-soft); color: var(--signal-winner); }
+    .tone-risk .role-pill { background: var(--signal-risk-soft); color: var(--signal-risk); }
+    .tone-accent .role-pill { background: var(--signal-amber-soft); color: var(--signal-amber); }
+    .tone-neutral .role-pill { background: var(--bg-subtle); color: var(--ink-secondary); }
+
+    .node-share {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .node-share.capex {
+      font-size: 11px;
+      color: var(--signal-amber);
+      font-weight: 600;
+    }
+
+    .node-name {
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.35;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+    }
+
+    .node-metrics-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      padding-top: 8px;
+      border-top: 1px solid #EEF2F7;
+      gap: 6px;
+    }
+
+    .node-lens-strip {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #F8FAFC;
+      border: 1px solid #E6ECF4;
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--ink-secondary);
+    }
+
+    .node-lens-strip strong { color: var(--ink-primary); font-weight: 600; }
+
+    /* Inline Expanded Sub-nodes inside Canvas */
+    .node-sub-list {
+      margin-top: 9px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .node-sub-item {
+      background: #F1F5F9;
+      border-radius: 5px;
+      padding: 5px 7px;
+      font-size: 11px;
+      line-height: 1.35;
+    }
+
+    .node-sub-item-head {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 600;
+      color: var(--ink-primary);
+      gap: 4px;
+    }
+
+    /* Edge label chip in SVG foreignObject or pill */
+    .edge-path {
+      fill: none;
+      stroke-linecap: round;
+      transition: opacity 0.2s, stroke-width 0.2s;
+    }
+
+    /* Bottom Floating Money Bar inside Canvas */
+    .bottom-dock {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 14px;
+      z-index: 16;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    .dock-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+
+    .dock-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .reconcile-badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 99px;
+    }
+
+    .reconcile-badge.ok { background: var(--signal-winner-soft); color: var(--signal-winner); }
+    .reconcile-badge.err { background: var(--signal-risk-soft); color: var(--signal-risk); }
+
+    .btn-sim {
+      border: none;
+      background: var(--ink-primary);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-sim:hover { background: #1E293B; }
+
+    .money-bar {
+      display: flex;
+      height: 22px;
+      border-radius: 6px;
+      overflow: hidden;
+      gap: 2px;
+      background: var(--bg-subtle);
+    }
+
+    .money-seg {
+      height: 100%;
+      cursor: pointer;
+      position: relative;
+      transition: opacity 0.15s, filter 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #fff;
+      overflow: hidden;
+      white-space: nowrap;
+      padding: 0 4px;
+    }
+
+    .money-seg:hover { filter: brightness(1.08); }
+    .money-seg.dimmed { opacity: 0.35; }
+
+    .cat-cogs { background: #475569; }
+    .cat-brand { background: #0F766E; }
+    .cat-platform { background: #D97706; }
+    .cat-ops { background: #BE123C; }
+    .cat-profit { background: #1D4ED8; }
+
+    .money-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 16px;
+      margin-top: 7px;
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .legend-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+
+    /* Right Inspector Panel */
+    .inspector {
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border-hairline);
+      overflow-y: auto;
+      padding: 18px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .winner-callout {
+      background: var(--signal-winner-soft);
+      border: 1px solid #A7F3D0;
+      border-radius: var(--radius-md);
+      padding: 11px 13px;
+      cursor: pointer;
+    }
+
+    .winner-callout-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--signal-winner);
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .winner-callout-head {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-bottom: 3px;
+    }
+
+    .winner-callout-desc {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+    }
+
+    .insp-section {
+      border-top: 1px solid #EEF2F7;
+      padding-top: 14px;
+    }
+
+    .insp-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .insp-node-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.3;
+    }
+
+    .insp-summary {
+      font-size: 13px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+      margin-top: 6px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .kpi-box {
+      background: var(--bg-canvas);
+      border: 1px solid #E5EBF3;
+      border-radius: 8px;
+      padding: 9px 10px;
+    }
+
+    .kpi-label { font-size: 11px; color: var(--ink-muted); margin-bottom: 3px; }
+    .kpi-val { font-size: 14px; font-weight: 700; color: var(--ink-primary); }
+
+    .power-pips { display: inline-flex; gap: 3px; margin-top: 3px; }
+    .pip { width: 10px; height: 6px; border-radius: 2px; background: #DCE3EE; }
+    .pip.on { background: var(--accent-blue); }
+
+    .lens-box {
+      background: #F8FAFC;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      padding: 12px 13px;
+    }
+
+    .lens-box-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .lens-box-text {
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+    }
+
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 5px;
+      border-bottom: 1px dashed #E2E8F0;
+    }
+
+    .kv-k { color: var(--ink-muted); flex-shrink: 0; }
+    .kv-v { color: var(--ink-primary); font-weight: 600; text-align: right; }
+
+    .trap-list {
+      margin-top: 8px;
+      padding-left: 16px;
+      font-size: 12px;
+      line-height: 1.55;
+      color: var(--signal-risk);
+    }
+
+    .section-subtitle {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .cost-row {
+      margin-bottom: 9px;
+    }
+
+    .cost-row-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      margin-bottom: 3px;
+    }
+
+    .cost-track {
+      height: 6px;
+      border-radius: 99px;
+      background: var(--bg-subtle);
+      overflow: hidden;
+    }
+
+    .cost-fill {
+      height: 100%;
+      background: var(--ink-primary);
+      border-radius: 99px;
+    }
+
+    .cost-note {
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .player-chip {
+      font-size: 11.5px;
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+
+    .drill-card {
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 9px 11px;
+      margin-bottom: 7px;
+      background: #FAFBFD;
+    }
+
+    .drill-top {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .drill-margin { color: var(--signal-winner); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+    .drill-meta { font-size: 11.5px; color: var(--ink-secondary); line-height: 1.45; }
+
+    .btn-expand-inline {
+      border: 1px solid var(--accent-blue);
+      background: var(--accent-blue-soft);
+      color: var(--accent-blue);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    /* Slide-up Simulator Drawer over Canvas */
+    .sim-drawer {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 14px;
+      z-index: 25;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.18);
+      max-height: 78%;
+      display: none;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .sim-drawer.open { display: flex; }
+
+    .sim-header {
+      padding: 13px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #F8FAFC;
+    }
+
+    .sim-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 20px;
+    }
+
+    .slider-group { margin-bottom: 12px; }
+    .slider-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 4px;
+    }
+    .slider-val { font-weight: 700; color: var(--accent-blue); }
+    .slider-hint { font-size: 11px; color: var(--ink-muted); margin-top: 2px; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+    }
+
+    .sim-kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .sim-kpi {
+      border: 1px solid var(--border-hairline);
+      border-radius: 9px;
+      padding: 10px 12px;
+      background: #FAFBFD;
+    }
+
+    .sim-kpi.highlight { border-color: var(--accent-blue); background: var(--accent-blue-soft); }
+    .sim-kpi.danger { border-color: var(--signal-risk); background: var(--signal-risk-soft); }
+    .sim-kpi-l { font-size: 11.5px; color: var(--ink-secondary); }
+    .sim-kpi-v { font-size: 20px; font-weight: 800; margin-top: 2px; }
+    .sim-kpi.danger .sim-kpi-v { color: var(--signal-risk); }
+    .sim-kpi.highlight .sim-kpi-v { color: var(--accent-blue); }
+
+    .wf-row { margin-bottom: 9px; }
+    .wf-label-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+    .wf-bar-bg { height: 10px; background: var(--bg-subtle); border-radius: 4px; overflow: hidden; }
+    .wf-bar { height: 100%; border-radius: 4px; transition: width 0.2s; }
+    .wf-total { background: #334155; }
+    .wf-boost { background: #0F766E; }
+    .wf-cost { background: #E11D48; }
+    .wf-profit { background: #1D4ED8; }
+
+    /* Schema JSON Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.48);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-box {
+      width: min(860px, 96vw);
+      height: min(680px, 88vh);
+      background: var(--bg-surface);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+    }
+
+    .modal-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .modal-editor {
+      flex: 1;
+      width: 100%;
+      border: none;
+      padding: 14px 18px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.55;
+      background: #0F172A;
+      color: #E2E8F0;
+      resize: none;
+      outline: none;
+    }
+
+    .modal-foot {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: #F8FAFC;
+    }
+
+    .error-msg { font-size: 12px; color: var(--signal-risk); font-weight: 600; }
+
+    @media (max-width: 1024px) {
+      .workspace { grid-template-columns: 1fr; grid-template-rows: 58vh 42vh; }
+      .inspector { border-left: none; border-top: 1px solid var(--border-hairline); }
+      .sim-body { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark">A</span>
+          <span>商业透视镜</span>
+          <span class="brand-tag">方案 A · 图谱画布 Player</span>
+        </div>
+        <div class="divider-v"></div>
+        <div class="case-switcher" id="caseSwitcher"></div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="lens-switcher" id="lensSwitcher">
+          <button class="lens-btn active" data-lens="explore">看懂全景</button>
+          <button class="lens-btn" data-lens="startup">创业拆解</button>
+          <button class="lens-btn" data-lens="research">行研视角</button>
+        </div>
+        <button class="btn-ghost" id="btnOpenJson">Schema JSON</button>
+        <a class="btn-ghost" href="./case2-moneyflow-studio.html">切到方案 B 对比</a>
+      </div>
+    </header>
+
+    <!-- Main Split -->
+    <main class="workspace">
+      <!-- Interactive Spatial Canvas -->
+      <section class="canvas-stage" id="canvasStage">
+        <div class="canvas-header-float">
+          <div class="truth-banner" id="truthBanner"></div>
+          <div class="canvas-controls">
+            <button class="ctrl-btn" id="btnZoomOut" title="缩小">−</button>
+            <span class="ctrl-zoom-label tabular" id="zoomLabel">100%</span>
+            <button class="ctrl-btn" id="btnZoomIn" title="放大">+</button>
+            <button class="ctrl-btn" id="btnZoomFit" title="重置视图">◎</button>
+          </div>
+        </div>
+
+        <div class="canvas-world" id="canvasWorld">
+          <div class="lanes-flex" id="lanesLayer"></div>
+          <svg class="world-svg" id="worldSvg"></svg>
+        </div>
+
+        <!-- Bottom Reconciled Money Bar -->
+        <div class="bottom-dock" id="bottomDock">
+          <div class="dock-top">
+            <div class="dock-title">
+              <span id="dockUnitLabel">单杯 15 元去向拆解</span>
+              <span class="reconcile-badge ok tabular" id="reconcileBadge"></span>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button class="btn-ghost" id="btnClearFocus" style="padding:4px 9px; font-size:11.5px;">显示全图</button>
+              <button class="btn-sim" id="btnToggleSim">打开动态盈利模拟器</button>
+            </div>
+          </div>
+          <div class="money-bar" id="moneyBar"></div>
+          <div class="money-legend" id="moneyLegend"></div>
+        </div>
+
+        <!-- Slide-up Simulator Drawer -->
+        <div class="sim-drawer" id="simDrawer">
+          <div class="sim-header">
+            <div>
+              <div style="font-size:14.5px; font-weight:700;" id="simTitle"></div>
+              <div style="font-size:12px; color:var(--ink-muted);" id="simSubtitle"></div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn-ghost" id="btnResetSim" style="font-size:12px;">恢复默认参数</button>
+              <button class="btn-ghost" id="btnCloseSim" style="font-size:12px;">收起</button>
+            </div>
+          </div>
+          <div class="sim-body">
+            <div id="simSliders"></div>
+            <div>
+              <div class="sim-kpi-grid" id="simKpis"></div>
+              <div style="font-size:12px; font-weight:700; margin-bottom:8px; color:var(--ink-secondary);">月度损益流向拆解</div>
+              <div id="simWaterfall"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector Panel -->
+      <aside class="inspector" id="inspectorPanel"></aside>
+    </main>
+  </div>
+
+  <!-- Schema JSON Live Inspector & Editor -->
+  <div class="modal-backdrop" id="jsonModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div>
+          <div style="font-size:15px; font-weight:700;">AI 输出协议 · Schema JSON 实时检查与编辑</div>
+          <div style="font-size:12px; color:var(--ink-muted);">修改任意金额、节点名或公式表达式后点击「应用渲染」，验证 Player 纯数据驱动</div>
+        </div>
+        <button class="btn-ghost" id="btnCloseJson">关闭</button>
+      </div>
+      <textarea class="modal-editor" id="jsonTextarea" spellcheck="false"></textarea>
+      <div class="modal-foot">
+        <span class="error-msg" id="jsonError"></span>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-ghost" id="btnResetJson">恢复原始 Schema</button>
+          <button class="btn-sim" id="btnApplyJson">应用 JSON 并重新渲染</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./schema-data.js"></script>
+  <script>
+    (function () {
+      // Safe math expression evaluator for declarative simulator formulas (no eval)
+      function evalFormula(expr, scope) {
+        const tokens = [];
+        let i = 0;
+        while (i < expr.length) {
+          const ch = expr[i];
+          if (/\s/.test(ch)) { i++; continue; }
+          if (/[0-9.]/.test(ch)) {
+            let num = "";
+            while (i < expr.length && /[0-9.]/.test(expr[i])) num += expr[i++];
+            tokens.push({ type: "num", value: parseFloat(num) });
+            continue;
+          }
+          if (/[a-zA-Z_]/.test(ch)) {
+            let id = "";
+            while (i < expr.length && /[a-zA-Z0-9_]/.test(expr[i])) id += expr[i++];
+            tokens.push({ type: "num", value: Number(scope[id] ?? 0) });
+            continue;
+          }
+          if ("+-*/()".includes(ch)) {
+            tokens.push({ type: "op", value: ch });
+            i++;
+            continue;
+          }
+          throw new Error("Unsupported token: " + ch);
+        }
+        let pos = 0;
+        function parseExpr() {
+          let left = parseTerm();
+          while (pos < tokens.length && (tokens[pos].value === "+" || tokens[pos].value === "-")) {
+            const op = tokens[pos++].value;
+            const right = parseTerm();
+            left = op === "+" ? left + right : left - right;
+          }
+          return left;
+        }
+        function parseTerm() {
+          let left = parseFactor();
+          while (pos < tokens.length && (tokens[pos].value === "*" || tokens[pos].value === "/")) {
+            const op = tokens[pos++].value;
+            const right = parseFactor();
+            left = op === "*" ? left * right : (right === 0 ? NaN : left / right);
+          }
+          return left;
+        }
+        function parseFactor() {
+          if (tokens[pos] && tokens[pos].value === "-") { pos++; return -parseFactor(); }
+          if (tokens[pos] && tokens[pos].value === "(") {
+            pos++;
+            const val = parseExpr();
+            if (tokens[pos] && tokens[pos].value === ")") pos++;
+            return val;
+          }
+          return tokens[pos++]?.value ?? 0;
+        }
+        return parseExpr();
+      }
+
+      // Application State
+      const schemas = window.BUSINESS_SCHEMAS.map(s => structuredClone(s));
+      const originalSchemas = window.BUSINESS_SCHEMAS.map(s => structuredClone(s));
+      const state = {
+        schemaIdx: 0,
+        lens: "explore", // explore | startup | research
+        selectedNodeId: null,
+        expandedInlineIds: new Set(),
+        simValues: {},
+        pan: { x: 36, y: 112 },
+        zoom: 0.94,
+        isDragging: false,
+        dragStart: { x: 0, y: 0 },
+        panStart: { x: 0, y: 0 }
+      };
+
+      const el = {
+        caseSwitcher: document.getElementById("caseSwitcher"),
+        lensSwitcher: document.getElementById("lensSwitcher"),
+        truthBanner: document.getElementById("truthBanner"),
+        canvasStage: document.getElementById("canvasStage"),
+        canvasWorld: document.getElementById("canvasWorld"),
+        worldSvg: document.getElementById("worldSvg"),
+        lanesLayer: document.getElementById("lanesLayer"),
+        zoomLabel: document.getElementById("zoomLabel"),
+        dockUnitLabel: document.getElementById("dockUnitLabel"),
+        reconcileBadge: document.getElementById("reconcileBadge"),
+        moneyBar: document.getElementById("moneyBar"),
+        moneyLegend: document.getElementById("moneyLegend"),
+        inspectorPanel: document.getElementById("inspectorPanel"),
+        simDrawer: document.getElementById("simDrawer"),
+        simTitle: document.getElementById("simTitle"),
+        simSubtitle: document.getElementById("simSubtitle"),
+        simSliders: document.getElementById("simSliders"),
+        simKpis: document.getElementById("simKpis"),
+        simWaterfall: document.getElementById("simWaterfall"),
+        jsonModal: document.getElementById("jsonModal"),
+        jsonTextarea: document.getElementById("jsonTextarea"),
+        jsonError: document.getElementById("jsonError")
+      };
+
+      function currentSchema() { return schemas[state.schemaIdx]; }
+
+      function initSimValues(schema) {
+        state.simValues = {};
+        (schema.simulator?.variables || []).forEach(v => {
+          state.simValues[v.key] = v.default;
+        });
+      }
+
+      function selectSchema(idx) {
+        state.schemaIdx = idx;
+        const s = currentSchema();
+        state.selectedNodeId = s.meta.hiddenWinner?.nodeId || s.nodes[0]?.id || null;
+        state.expandedInlineIds.clear();
+        initSimValues(s);
+        renderAll();
+        fitCanvas();
+      }
+
+      function getConnectedSet(schema, focusId) {
+        if (!focusId) return null;
+        const set = new Set([focusId]);
+        schema.edges.forEach(e => {
+          if (e.from === focusId) set.add(e.to);
+          if (e.to === focusId) set.add(e.from);
+        });
+        return set;
+      }
+
+      function renderCaseSwitcher() {
+        el.caseSwitcher.innerHTML = schemas.map((s, idx) => `
+          <button class="case-btn ${idx === state.schemaIdx ? "active" : ""}" data-idx="${idx}">
+            ${s.meta.dailyTrigger}
+          </button>
+        `).join("");
+        el.caseSwitcher.querySelectorAll(".case-btn").forEach(btn => {
+          btn.addEventListener("click", () => selectSchema(Number(btn.dataset.idx)));
+        });
+      }
+
+      function renderTruthBanner() {
+        const s = currentSchema();
+        const lo = s.lensOverview[state.lens];
+        el.truthBanner.innerHTML = `
+          <div class="truth-title-row">
+            <span class="truth-title">${s.meta.dailyTrigger}</span>
+            <span class="truth-meta">${s.meta.topologyType}</span>
+          </div>
+          <div class="truth-text">${lo ? lo.takeaway : s.meta.oneLineTruth}</div>
+        `;
+      }
+
+      function getNodeLensPreview(node) {
+        if (state.lens === "explore") {
+          return `<strong>核心洞察：</strong>${node.insights.explore.slice(0, 38)}…`;
+        }
+        if (state.lens === "startup") {
+          const st = node.insights.startup;
+          const badge = st.canEnter === "yes" ? "可切入" : st.canEnter === "partial" ? "缝隙可入" : "巨头禁区";
+          return `<strong>${badge}</strong> · 启动 ${st.capitalRange}`;
+        }
+        const rs = node.insights.research;
+        return `<strong>${rs.metricLabel}：</strong>${rs.benchmark.slice(0, 30)}…`;
+      }
+
+      function renderCanvas() {
+        const s = currentSchema();
+        const layers = [...s.layers].sort((a, b) => a.order - b.order);
+        const connected = getConnectedSet(s, state.selectedNodeId);
+
+        // Render Lanes + Nested Flex Node Cards (100% overlap-proof for arbitrary AI JSON)
+        el.lanesLayer.innerHTML = layers.map(layer => {
+          const nodesInLayer = s.nodes.filter(n => n.layer === layer.id);
+          const cardsHtml = nodesInLayer.map(node => {
+            const isSelected = node.id === state.selectedNodeId;
+            const isDimmed = connected && !connected.has(node.id);
+            const expanded = state.expandedInlineIds.has(node.id);
+            const shareHtml = node.shareType === "upfront_capex"
+              ? `<span class="node-share capex">非单件流 / 衍生项</span>`
+              : `<span class="node-share tabular">${s.meta.currency}${node.valueShare.toFixed(2)}</span>`;
+
+            const subHtml = expanded && node.drilldown?.subNodes ? `
+              <div class="node-sub-list">
+                ${node.drilldown.subNodes.map(sn => `
+                  <div class="node-sub-item">
+                    <div class="node-sub-item-head">
+                      <span>${sn.name}</span>
+                      <span style="color:var(--signal-winner)">${sn.margin}</span>
+                    </div>
+                    <div style="color:var(--ink-muted); margin-top:2px;">${sn.note}</div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : "";
+
+            return `
+              <div class="node-card tone-${node.tone || "neutral"} ${isSelected ? "selected" : ""} ${isDimmed ? "dimmed" : ""}"
+                   data-node-id="${node.id}">
+                <div class="node-top">
+                  <span class="role-pill">${node.roleTag}</span>
+                  ${shareHtml}
+                </div>
+                <div class="node-name">${node.shortName || node.name}</div>
+                <div class="node-metrics-row tabular">
+                  <span>毛利 ${node.grossMarginRange[0]}~${node.grossMarginRange[1]}%</span>
+                  <span>净利 ${node.netMarginRange[0]}~${node.netMarginRange[1]}%</span>
+                </div>
+                <div class="node-lens-strip">${getNodeLensPreview(node)}</div>
+                ${subHtml}
+              </div>
+            `;
+          }).join("");
+
+          return `
+            <div class="lane-column">
+              <div class="lane-header">
+                <span>${layer.label}</span>
+                <span class="lane-count tabular">${nodesInLayer.length} 节点</span>
+              </div>
+              <div class="lane-nodes">${cardsHtml}</div>
+            </div>
+          `;
+        }).join("");
+
+        // Bind node clicks
+        el.lanesLayer.querySelectorAll(".node-card").forEach(card => {
+          card.addEventListener("click", (e) => {
+            e.stopPropagation();
+            state.selectedNodeId = card.dataset.nodeId;
+            renderCanvas();
+            renderMoneyDock();
+            renderInspector();
+          });
+        });
+
+        // Measure exact unscaled coordinates of every card relative to canvasWorld
+        const totalW = el.lanesLayer.scrollWidth;
+        const totalH = el.lanesLayer.scrollHeight;
+        el.canvasWorld.style.width = totalW + "px";
+        el.canvasWorld.style.height = totalH + "px";
+        el.worldSvg.setAttribute("width", totalW);
+        el.worldSvg.setAttribute("height", totalH);
+
+        const actualBoxes = {};
+        el.lanesLayer.querySelectorAll(".node-card").forEach(card => {
+          let x = 0, y = 0, cur = card;
+          while (cur && cur !== el.canvasWorld) {
+            x += cur.offsetLeft;
+            y += cur.offsetTop;
+            cur = cur.offsetParent;
+          }
+          actualBoxes[card.dataset.nodeId] = { x, y, w: card.offsetWidth, h: card.offsetHeight };
+        });
+
+        const defs = `
+          <defs>
+            <marker id="arrow-money" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1D4ED8"></path>
+            </marker>
+            <marker id="arrow-supply" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"></path>
+            </marker>
+            <marker id="arrow-traffic" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"></path>
+            </marker>
+          </defs>
+        `;
+
+        const paths = s.edges.map(edge => {
+          const a = actualBoxes[edge.from];
+          const b = actualBoxes[edge.to];
+          if (!a || !b) return "";
+          const active = !state.selectedNodeId || edge.from === state.selectedNodeId || edge.to === state.selectedNodeId;
+          const sameCol = Math.abs(a.x - b.x) < 20;
+          let x1, y1, x2, y2, cx1, cx2, mx, my;
+          if (sameCol) {
+            x1 = a.x + a.w; y1 = a.y + a.h * 0.5;
+            x2 = b.x + b.w; y2 = b.y + b.h * 0.5;
+            cx1 = x1 + 48; cx2 = x2 + 48;
+            mx = x1 + 42; my = (y1 + y2) / 2;
+          } else {
+            const goingRight = b.x > a.x;
+            x1 = goingRight ? a.x + a.w : a.x;
+            y1 = a.y + a.h * 0.5;
+            x2 = goingRight ? b.x : b.x + b.w;
+            y2 = b.y + b.h * 0.5;
+            const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+            cx1 = goingRight ? x1 + dx : x1 - dx;
+            cx2 = goingRight ? x2 - dx : x2 + dx;
+            mx = (x1 + x2) / 2;
+            my = (y1 + y2) / 2 - 8;
+          }
+
+          const strokeMap = { money: "#1D4ED8", supply: "#64748B", traffic: "#D97706" };
+          const stroke = strokeMap[edge.flowType] || "#64748B";
+          const dash = edge.flowType === "traffic" ? 'stroke-dasharray="5 4"' : "";
+          const opacity = active ? 0.92 : 0.16;
+          const width = active && state.selectedNodeId ? 2.5 : 1.7;
+          const shortLabel = edge.label.length > 11 ? edge.label.slice(0, 10) + "…" : edge.label;
+
+          return `
+            <g style="opacity:${opacity}">
+              <path class="edge-path" d="M ${x1} ${y1} C ${cx1} ${y1}, ${cx2} ${y2}, ${x2} ${y2}"
+                    stroke="${stroke}" stroke-width="${width}" ${dash}
+                    marker-end="url(#arrow-${edge.flowType || "supply"})"></path>
+              <rect x="${mx - 54}" y="${my - 10}" width="108" height="19" rx="9" fill="#FFFFFF" stroke="${stroke}" stroke-opacity="0.38"></rect>
+              <text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10" font-weight="600" fill="${stroke}">${shortLabel}</text>
+            </g>
+          `;
+        }).join("");
+
+        el.worldSvg.innerHTML = defs + paths;
+        applyTransform();
+      }
+
+      function renderMoneyDock() {
+        const s = currentSchema();
+        const sum = s.moneySplit.reduce((acc, item) => acc + Number(item.amount || 0), 0);
+        const diff = Math.abs(sum - s.meta.unitPrice);
+        const balanced = diff < 0.02;
+
+        el.dockUnitLabel.textContent = `${s.meta.unitLabel} ${s.meta.currency}${s.meta.unitPrice.toFixed(2)} 去向拆解`;
+        el.reconcileBadge.className = `reconcile-badge tabular ${balanced ? "ok" : "err"}`;
+        el.reconcileBadge.textContent = balanced
+          ? `分账已自洽 ${s.meta.currency}${sum.toFixed(2)} = ${s.meta.currency}${s.meta.unitPrice.toFixed(2)}`
+          : `分账不平：明细合计 ${s.meta.currency}${sum.toFixed(2)} ≠ 单价 ${s.meta.currency}${s.meta.unitPrice.toFixed(2)}`;
+
+        const totalForBar = sum > 0 ? sum : 1;
+        el.moneyBar.innerHTML = s.moneySplit.map(seg => {
+          const pct = (seg.amount / totalForBar) * 100;
+          const dimmed = state.selectedNodeId && seg.nodeId !== state.selectedNodeId;
+          return `
+            <div class="money-seg cat-${seg.category} ${dimmed ? "dimmed" : ""} tabular"
+                 style="width:${pct.toFixed(2)}%"
+                 data-node-id="${seg.nodeId}"
+                 title="${seg.label}：${s.meta.currency}${seg.amount.toFixed(2)} (${pct.toFixed(1)}%) — ${seg.note}">
+              ${pct >= 11 ? `${s.meta.currency}${seg.amount.toFixed(2)}` : ""}
+            </div>
+          `;
+        }).join("");
+
+        el.moneyLegend.innerHTML = s.moneySplit.map(seg => {
+          const pct = (seg.amount / totalForBar) * 100;
+          return `
+            <span class="legend-item tabular" data-node-id="${seg.nodeId}">
+              <span class="legend-dot cat-${seg.category}"></span>
+              <span>${seg.label} <strong>${s.meta.currency}${seg.amount.toFixed(2)}</strong> (${pct.toFixed(0)}%)</span>
+            </span>
+          `;
+        }).join("");
+
+        el.bottomDock.querySelectorAll("[data-node-id]").forEach(item => {
+          item.addEventListener("click", () => {
+            state.selectedNodeId = item.dataset.nodeId;
+            renderCanvas();
+            renderMoneyDock();
+            renderInspector();
+          });
+        });
+      }
+
+      function renderInspector() {
+        const s = currentSchema();
+        const node = s.nodes.find(n => n.id === state.selectedNodeId) || s.nodes[0];
+        if (!node) { el.inspectorPanel.innerHTML = ""; return; }
+
+        const hw = s.meta.hiddenWinner;
+        const expanded = state.expandedInlineIds.has(node.id);
+
+        // Lens-specific card content
+        let lensBlock = "";
+        if (state.lens === "explore") {
+          lensBlock = `
+            <div class="lens-box">
+              <div class="lens-box-title">
+                <span>看懂这一环 · 通俗解剖</span>
+                <span style="color:var(--accent-blue); font-size:11px;">全景视角</span>
+              </div>
+              <div class="lens-box-text">${node.insights.explore}</div>
+            </div>
+          `;
+        } else if (state.lens === "startup") {
+          const st = node.insights.startup;
+          const enterLabel = st.canEnter === "yes" ? "普通人可切入" : st.canEnter === "partial" ? "细分缝隙可入" : "巨头垄断禁区";
+          const enterColor = st.canEnter === "yes" ? "var(--signal-winner)" : st.canEnter === "partial" ? "var(--signal-amber)" : "var(--signal-risk)";
+          lensBlock = `
+            <div class="lens-box">
+              <div class="lens-box-title">
+                <span>创业切入评估</span>
+                <span style="color:${enterColor}; font-size:11.5px;">${enterLabel}</span>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row"><span class="kv-k">入局难度</span><span class="kv-v">${st.difficulty}</span></div>
+                <div class="kv-row"><span class="kv-k">参考启动资金</span><span class="kv-v">${st.capitalRange}</span></div>
+                <div class="kv-row"><span class="kv-k">典型回本周期</span><span class="kv-v">${st.paybackMonths}</span></div>
+              </div>
+              <div class="lens-box-text" style="margin-top:8px;"><strong>切入建议：</strong>${st.entryTip}</div>
+              ${st.traps?.length ? `
+                <div style="font-size:11.5px; font-weight:700; color:var(--signal-risk); margin-top:8px;">常见致命坑位</div>
+                <ul class="trap-list">${st.traps.map(t => `<li>${t}</li>`).join("")}</ul>
+              ` : ""}
+            </div>
+          `;
+        } else {
+          const rs = node.insights.research;
+          const confLabel = rs.confidence === "high" ? "公开财报/招股书口径" : "行业调研与模型估算";
+          lensBlock = `
+            <div class="lens-box">
+              <div class="lens-box-title">
+                <span>行研基准与数据口径</span>
+                <span style="color:var(--signal-winner); font-size:11px;">${confLabel}</span>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row"><span class="kv-k">${rs.metricLabel}</span><span class="kv-v">${rs.benchmark}</span></div>
+              </div>
+              <div class="lens-box-text" style="margin-top:8px; font-size:11.5px; color:var(--ink-muted);">口径说明：${rs.sourceNote}</div>
+            </div>
+          `;
+        }
+
+        const pips = Array.from({ length: 5 }, (_, i) => `<span class="pip ${i < node.bargainingPower ? "on" : ""}"></span>`).join("");
+
+        el.inspectorPanel.innerHTML = `
+          ${hw ? `
+            <div class="winner-callout" id="btnJumpWinner">
+              <div class="winner-callout-label">
+                <span>整条链的隐形赢家</span>
+                <span>定位节点</span>
+              </div>
+              <div class="winner-callout-head">${hw.headline}</div>
+              <div class="winner-callout-desc">${hw.reason}</div>
+            </div>
+          ` : ""}
+
+          <div>
+            <div class="insp-head">
+              <span class="role-pill" style="background:var(--bg-subtle); color:var(--ink-primary);">${node.roleTag}</span>
+              <span style="font-size:12px; color:var(--ink-muted);">
+                ${node.shareType === "upfront_capex" ? "衍生/前置资金环节" : `占单件 ${s.meta.currency}${node.valueShare.toFixed(2)}`}
+              </span>
+            </div>
+            <div class="insp-node-title">${node.name}</div>
+            <div class="insp-summary">${node.summary}</div>
+            ${node.capexNote ? `<div style="margin-top:8px; font-size:12px; color:var(--signal-amber); background:var(--signal-amber-soft); padding:7px 9px; border-radius:6px;">${node.capexNote}</div>` : ""}
+
+            <div class="kpi-grid tabular">
+              <div class="kpi-box">
+                <div class="kpi-label">参考毛利率</div>
+                <div class="kpi-val">${node.grossMarginRange[0]}~${node.grossMarginRange[1]}%</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">参考净利率</div>
+                <div class="kpi-val">${node.netMarginRange[0]}~${node.netMarginRange[1]}%</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-label">链条议价权</div>
+                <div class="power-pips">${pips}</div>
+              </div>
+            </div>
+          </div>
+
+          ${lensBlock}
+
+          <div class="insp-section">
+            <div class="section-subtitle">
+              <span>该环节内部成本损益账</span>
+              <span style="font-size:11px; color:var(--ink-muted); font-weight:500;">100% 内部结构</span>
+            </div>
+            ${node.costBreakdown.map(c => `
+              <div class="cost-row">
+                <div class="cost-row-top tabular">
+                  <span>${c.item}</span>
+                  <strong>${c.pct}%</strong>
+                </div>
+                <div class="cost-track"><div class="cost-fill" style="width:${c.pct}%"></div></div>
+                <div class="cost-note">${c.note}</div>
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="insp-section">
+            <div class="section-subtitle"><span>代表玩家与生态角色</span></div>
+            <div class="chip-wrap">
+              ${node.players.map(p => `<span class="player-chip">${p}</span>`).join("")}
+            </div>
+          </div>
+
+          ${node.drilldown ? `
+            <div class="insp-section">
+              <div class="section-subtitle">
+                <span>向下钻取 · 细分二层链路</span>
+                <button class="btn-expand-inline" id="btnToggleInline">
+                  ${expanded ? "在画布中收起" : "在画布中展开"}
+                </button>
+              </div>
+              <div style="font-size:12px; color:var(--ink-secondary); margin-bottom:9px; line-height:1.5;">
+                ${node.drilldown.summary}
+              </div>
+              ${node.drilldown.subNodes.map(sn => `
+                <div class="drill-card">
+                  <div class="drill-top">
+                    <span>${sn.name}</span>
+                    <span class="drill-margin">${sn.margin}</span>
+                  </div>
+                  <div class="drill-meta">代表：${sn.players} · ${sn.note}</div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+        `;
+
+        const jumpBtn = document.getElementById("btnJumpWinner");
+        if (jumpBtn && hw) {
+          jumpBtn.addEventListener("click", () => {
+            state.selectedNodeId = hw.nodeId;
+            renderCanvas();
+            renderMoneyDock();
+            renderInspector();
+          });
+        }
+
+        const inlineBtn = document.getElementById("btnToggleInline");
+        if (inlineBtn) {
+          inlineBtn.addEventListener("click", () => {
+            if (state.expandedInlineIds.has(node.id)) state.expandedInlineIds.delete(node.id);
+            else state.expandedInlineIds.add(node.id);
+            renderCanvas();
+            renderInspector();
+          });
+        }
+      }
+
+      function formatValue(val, fmt, suffix = "") {
+        if (!Number.isFinite(val)) return "无法回本";
+        if (fmt === "currency") {
+          const sign = val < 0 ? "-" : "";
+          return `${sign}¥${Math.round(Math.abs(val)).toLocaleString("zh-CN")}`;
+        }
+        if (fmt === "months") {
+          if (val <= 0 || val > 180) return "亏损/极难回本";
+          return `${val.toFixed(1)} 个月`;
+        }
+        if (fmt === "integer") return `${Math.max(0, Math.ceil(val))}${suffix}`;
+        return `${val.toFixed(1)}${suffix}`;
+      }
+
+      function renderSimulator() {
+        const s = currentSchema();
+        const sim = s.simulator;
+        if (!sim) return;
+        el.simTitle.textContent = sim.title;
+        el.simSubtitle.textContent = sim.subtitle;
+
+        el.simSliders.innerHTML = sim.variables.map(v => `
+          <div class="slider-group">
+            <div class="slider-top tabular">
+              <span>${v.label}</span>
+              <span class="slider-val" id="sv_${v.key}">${state.simValues[v.key]} ${v.unit}</span>
+            </div>
+            <input type="range" min="${v.min}" max="${v.max}" step="${v.step}" value="${state.simValues[v.key]}" data-key="${v.key}" data-unit="${v.unit}" />
+            <div class="slider-hint">${v.hint}</div>
+          </div>
+        `).join("");
+
+        el.simSliders.querySelectorAll('input[type="range"]').forEach(inp => {
+          inp.addEventListener("input", () => {
+            const key = inp.dataset.key;
+            state.simValues[key] = parseFloat(inp.value);
+            document.getElementById("sv_" + key).textContent = `${state.simValues[key]} ${inp.dataset.unit}`;
+            updateSimOutputs();
+          });
+        });
+
+        updateSimOutputs();
+      }
+
+      function updateSimOutputs() {
+        const sim = currentSchema().simulator;
+        if (!sim) return;
+        const computed = {};
+        Object.entries(sim.computed).forEach(([k, expr]) => {
+          computed[k] = evalFormula(expr, state.simValues);
+        });
+
+        el.simKpis.innerHTML = sim.summaryCards.map(c => {
+          const val = computed[c.key];
+          const isNeg = c.warnIfNegative && val < 0;
+          const cls = isNeg ? "danger" : (c.highlight ? "highlight" : "");
+          return `
+            <div class="sim-kpi ${cls} tabular">
+              <div class="sim-kpi-l">${c.label}</div>
+              <div class="sim-kpi-v">${formatValue(val, c.format, c.suffix || "")}</div>
+            </div>
+          `;
+        }).join("");
+
+        const maxVal = Math.max(1, ...sim.waterfall.map(w => Math.abs(computed[w.key] || 0)));
+        el.simWaterfall.innerHTML = sim.waterfall.map(w => {
+          const val = computed[w.key] || 0;
+          const pct = Math.min(100, (Math.abs(val) / maxVal) * 100);
+          const typeCls = w.type === "profit" && val < 0 ? "wf-cost" : `wf-${w.type}`;
+          return `
+            <div class="wf-row tabular">
+              <div class="wf-label-row">
+                <span>${w.label}</span>
+                <strong>${formatValue(val, "currency")}</strong>
+              </div>
+              <div class="wf-bar-bg">
+                <div class="wf-bar ${typeCls}" style="width:${pct.toFixed(1)}%"></div>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      // Pan & Zoom
+      function applyTransform() {
+        el.canvasWorld.style.transform = `translate(${state.pan.x}px, ${state.pan.y}px) scale(${state.zoom})`;
+        el.zoomLabel.textContent = `${Math.round(state.zoom * 100)}%`;
+      }
+
+      function fitCanvas() {
+        const totalW = Math.max(400, el.lanesLayer.scrollWidth);
+        const totalH = Math.max(300, el.lanesLayer.scrollHeight);
+        const rect = el.canvasStage.getBoundingClientRect();
+        const availW = Math.max(320, rect.width - 48);
+        const availH = Math.max(240, rect.height - 230);
+        const scale = Math.min(1, availW / totalW, availH / totalH);
+        state.zoom = Math.max(0.52, Number(scale.toFixed(2)));
+        state.pan.x = Math.max(20, (rect.width - totalW * state.zoom) / 2);
+        state.pan.y = 104;
+        applyTransform();
+      }
+
+      function renderAll() {
+        renderCaseSwitcher();
+        renderTruthBanner();
+        renderCanvas();
+        renderMoneyDock();
+        renderInspector();
+        renderSimulator();
+      }
+
+      // Event Wiring
+      el.lensSwitcher.querySelectorAll(".lens-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.lens = btn.dataset.lens;
+          el.lensSwitcher.querySelectorAll(".lens-btn").forEach(b => b.classList.toggle("active", b === btn));
+          renderTruthBanner();
+          renderCanvas();
+          renderInspector();
+        });
+      });
+
+      document.getElementById("btnZoomIn").addEventListener("click", () => {
+        state.zoom = Math.min(1.4, Number((state.zoom + 0.1).toFixed(2)));
+        applyTransform();
+      });
+      document.getElementById("btnZoomOut").addEventListener("click", () => {
+        state.zoom = Math.max(0.5, Number((state.zoom - 0.1).toFixed(2)));
+        applyTransform();
+      });
+      document.getElementById("btnZoomFit").addEventListener("click", fitCanvas);
+
+      document.getElementById("btnClearFocus").addEventListener("click", () => {
+        state.selectedNodeId = null;
+        renderCanvas();
+        renderMoneyDock();
+      });
+
+      // Pan drag
+      el.canvasStage.addEventListener("mousedown", (e) => {
+        if (e.target.closest(".node-card, .bottom-dock, .canvas-header-float, .sim-drawer")) return;
+        state.isDragging = true;
+        el.canvasStage.classList.add("dragging");
+        state.dragStart = { x: e.clientX, y: e.clientY };
+        state.panStart = { ...state.pan };
+      });
+      window.addEventListener("mousemove", (e) => {
+        if (!state.isDragging) return;
+        state.pan.x = state.panStart.x + (e.clientX - state.dragStart.x);
+        state.pan.y = state.panStart.y + (e.clientY - state.dragStart.y);
+        applyTransform();
+      });
+      window.addEventListener("mouseup", () => {
+        state.isDragging = false;
+        el.canvasStage.classList.remove("dragging");
+      });
+
+      // Wheel zoom
+      el.canvasStage.addEventListener("wheel", (e) => {
+        if (e.target.closest(".sim-drawer")) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 0.06 : -0.06;
+        state.zoom = Math.min(1.45, Math.max(0.45, Number((state.zoom + delta).toFixed(2))));
+        applyTransform();
+      }, { passive: false });
+
+      // Simulator drawer toggle
+      document.getElementById("btnToggleSim").addEventListener("click", () => {
+        el.simDrawer.classList.toggle("open");
+      });
+      document.getElementById("btnCloseSim").addEventListener("click", () => {
+        el.simDrawer.classList.remove("open");
+      });
+      document.getElementById("btnResetSim").addEventListener("click", () => {
+        initSimValues(currentSchema());
+        renderSimulator();
+      });
+
+      // Schema JSON live editor
+      document.getElementById("btnOpenJson").addEventListener("click", () => {
+        el.jsonTextarea.value = JSON.stringify(currentSchema(), null, 2);
+        el.jsonError.textContent = "";
+        el.jsonModal.classList.add("open");
+      });
+      document.getElementById("btnCloseJson").addEventListener("click", () => {
+        el.jsonModal.classList.remove("open");
+      });
+      document.getElementById("btnResetJson").addEventListener("click", () => {
+        schemas[state.schemaIdx] = structuredClone(originalSchemas[state.schemaIdx]);
+        el.jsonTextarea.value = JSON.stringify(currentSchema(), null, 2);
+        el.jsonError.textContent = "";
+        initSimValues(currentSchema());
+        renderAll();
+      });
+      document.getElementById("btnApplyJson").addEventListener("click", () => {
+        try {
+          const parsed = JSON.parse(el.jsonTextarea.value);
+          if (!parsed.meta || !Array.isArray(parsed.nodes) || !Array.isArray(parsed.moneySplit)) {
+            throw new Error("Schema 缺少必要字段（meta / nodes / moneySplit）");
+          }
+          schemas[state.schemaIdx] = parsed;
+          state.selectedNodeId = parsed.nodes[0]?.id || null;
+          initSimValues(parsed);
+          renderAll();
+          fitCanvas();
+          el.jsonModal.classList.remove("open");
+        } catch (err) {
+          el.jsonError.textContent = "JSON 校验失败：" + err.message;
+        }
+      });
+
+      window.addEventListener("resize", fitCanvas);
+
+      // Boot
+      selectSchema(0);
+    })();
+  </script>
+</body>
+</html>
